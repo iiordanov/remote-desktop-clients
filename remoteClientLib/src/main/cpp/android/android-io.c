@@ -34,16 +34,24 @@ Java_com_undatech_opaque_SpiceCommunicator_UpdateBitmap (JNIEnv* env, jobject ob
     }
     SpiceDisplayPrivate *d = SPICE_DISPLAY_GET_PRIVATE(global_display);
 
+    AndroidBitmapInfo info;
+    // AndroidBitmap_* report failure by leaving a Java exception pending; this thread
+    // stays attached, so drop it rather than poisoning the next JVM entry.
+    if (AndroidBitmap_getInfo(env, bitmap, &info) < 0) {
+        clear_pending_exception(env);
+        return;
+    }
+
     if (AndroidBitmap_lockPixels(env, bitmap, (void**)&pixels) < 0) {
+        clear_pending_exception(env);
         __android_log_write(ANDROID_LOG_ERROR, "android-io", "AndroidBitmap_lockPixels() failed!");
         return;
     }
 
-    int slen = d->width * 4;
-    int offset = (slen * y) + (x * 4);
-    uchar *source = d->data;
-    uchar *sourcepix = (uchar*) &source[offset];
-    uchar *destpix   = (uchar*) &pixels[offset];
+    int slen = d->stride;
+    int dlen = info.stride;
+    uchar *sourcepix = (uchar*) &d->data[(slen * y) + (x * 4)];
+    uchar *destpix   = (uchar*) &pixels[(dlen * y) + (x * 4)];
 
     for (int i = 0; i < height; i++) {
         for (int j = 0; j < width * 4; j += 4) {
@@ -53,7 +61,7 @@ Java_com_undatech_opaque_SpiceCommunicator_UpdateBitmap (JNIEnv* env, jobject ob
             destpix[j + 3] = 0xff;
         }
         sourcepix = sourcepix + slen;
-        destpix   = destpix + slen;
+        destpix   = destpix + dlen;
     }
 
     AndroidBitmap_unlockPixels(env, bitmap);
