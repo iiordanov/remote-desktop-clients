@@ -479,9 +479,10 @@ public class RemoteCanvasHandler extends Handler implements HttpsFileDownloader.
             case RemoteClientLibConstants.DISCONNECT_WITH_MESSAGE:
                 remoteConnection.showFatalMessageAndQuit(messageText);
                 break;
-            case RemoteClientLibConstants.SPICE_CONNECT_FAILURE_IF_MAINTAINING_CONNECTION:
+            case RemoteClientLibConstants.SPICE_OUT_OF_MEMORY_IF_MAINTAINING_CONNECTION:
                 if (remoteConnection.maintainConnection) {
-                    remoteConnection.showFatalMessageAndQuit(messageText);
+                    dismissProgressDialog();
+                    remoteConnection.reportOutOfMemory();
                 }
                 break;
             case RemoteClientLibConstants.SPICE_TLS_ERROR:

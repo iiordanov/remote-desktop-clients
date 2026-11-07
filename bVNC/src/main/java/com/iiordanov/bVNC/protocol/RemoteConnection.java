@@ -205,7 +205,7 @@ abstract public class RemoteConnection implements PointerInputHandler, KeyInputH
                 pd.dismiss();
 
             if (e instanceof OutOfMemoryError) {
-                showFatalMessageAndQuit(context.getString(R.string.error_out_of_memory));
+                reportOutOfMemory();
             } else {
                 String error = context.getString(R.string.error_connection_failed);
                 String message = e.getMessage();
@@ -224,6 +224,14 @@ abstract public class RemoteConnection implements PointerInputHandler, KeyInputH
                 showFatalMessageAndQuit(error);
             }
         }
+    }
+
+    /**
+     * Reports an out-of-memory failure with the localized message, closes the
+     * connection, and ends the activity with the error dialog.
+     */
+    public void reportOutOfMemory() {
+        showFatalMessageAndQuit(context.getString(R.string.error_out_of_memory));
     }
 
     /**

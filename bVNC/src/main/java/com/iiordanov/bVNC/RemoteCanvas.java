@@ -312,7 +312,9 @@ public class RemoteCanvas extends AppCompatImageView implements Viewable {
             useFull = (connection.getForceFull() == BitmapImplHint.FULL);
         }
 
-        reallocateMyDrawable(dx, dy);
+        if (!reallocateMyDrawable(dx, dy)) {
+            return;
+        }
 
         try {
             if (needsLocalCursor()) {
@@ -328,11 +330,25 @@ public class RemoteCanvas extends AppCompatImageView implements Viewable {
         }
     }
 
-    private void reallocateMyDrawable(int dx, int dy) {
+    /**
+     * Ensures a drawable of the requested size exists.
+     *
+     * @return false if allocation failed; the failure has then been reported and
+     * the session is being disconnected.
+     */
+    private boolean reallocateMyDrawable(int dx, int dy) {
         synchronized (this) {
             if (!isVnc) {
-                Log.i(TAG, "Using UltraCompactBufferBitmapData.");
-                myDrawable = new UltraCompactBitmapData(dx, dy, this, isSpice | isOpaque);
+                try {
+                    Log.i(TAG, "Using UltraCompactBufferBitmapData.");
+                    myDrawable = new UltraCompactBitmapData(dx, dy, this, isSpice | isOpaque);
+                } catch (Throwable e) {
+                    Log.e(TAG, "Could not allocate UltraCompactBitmapData; reporting out of memory.", e);
+                    myDrawable = null;
+                    handler.sendEmptyMessage(
+                            RemoteClientLibConstants.SPICE_OUT_OF_MEMORY_IF_MAINTAINING_CONNECTION);
+                    return false;
+                }
             } else {
                 try {
                     if (!compact) {
@@ -351,6 +367,7 @@ public class RemoteCanvas extends AppCompatImageView implements Viewable {
                 }
             }
         }
+        return true;
     }
 
     /**
