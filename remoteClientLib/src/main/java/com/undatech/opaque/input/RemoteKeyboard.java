@@ -262,14 +262,16 @@ public abstract class RemoteKeyboard {
             events = virtualKmap.getEvents(s);
         }
 
-        if (events != null) {
+        if (events != null && events.length > 0) {
+            // For shifted characters, the shift state rides on the events after the
+            // leading SHIFT, so the whole sequence must be processed.
             for (int i = 0; i < events.length; i++) {
                 KeyEvent evt = events[i];
                 processLocalKeyEvent(evt.getKeyCode(), evt, additionalMetaState);
                 KeyEvent upEvt = new KeyEvent(KeyEvent.ACTION_UP, evt.getKeyCode());
                 processLocalKeyEvent(upEvt.getKeyCode(), upEvt, additionalMetaState);
-                return true;
             }
+            return true;
         } else {
             android.util.Log.e("RemoteKeyboard", "Could not use any keymap to generate KeyEvent for unicode: " + unicodeChar);
         }
