@@ -318,7 +318,6 @@ Java_com_undatech_opaque_SpiceCommunicator_SpiceClientConnect(
         jstring tp, jstring pw, jstring cf, jstring ca,
         jstring cs, jboolean sound
 ) {
-    g_env = env;
     gchar *host = jstring_to_utf8_copy(env, h);
     gchar *port = jstring_to_utf8_copy(env, p);
     gchar *tls_port = jstring_to_utf8_copy(env, tp);
@@ -612,7 +611,6 @@ Java_com_undatech_opaque_SpiceCommunicator_StartSessionFromVvFile(
         JNIEnv *env, jobject obj, jstring vvFileName,
         jboolean sound
 ) {
-    g_env = env;
     __android_log_write(ANDROID_LOG_INFO, "StartSessionFromVvFile", "Starting.");
 
     gchar *vv_file_name = NULL;
@@ -667,7 +665,6 @@ jint Java_com_undatech_opaque_SpiceCommunicator_CreateOvirtSession(
         jboolean onlyFetchVmNames
 ) {
 
-    g_env = env;
     __android_log_write(ANDROID_LOG_INFO, "CreateOvirtSession", "Starting.");
 
     const gchar *uri = NULL;
@@ -702,7 +699,6 @@ int CreateOvirtSession(
         const gchar *sso_token,
         const gboolean only_fetch_vm_names
 ) {
-    g_env = env;
     OvirtApi *api = NULL;
     OvirtCollection *vms = NULL;
     OvirtProxy *proxy = NULL;
