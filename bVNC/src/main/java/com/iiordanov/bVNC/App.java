@@ -34,6 +34,7 @@ public class App extends MultiDexApplication {
     @Override
     public void onCreate() {
         super.onCreate();
+        NativeStderrLogcat.install();
         AppCompatDelegate.setCompatVectorFromResourcesEnabled(true);
         Constants.DEFAULT_PROTOCOL_PORT = Utils.getDefaultPort(this);
         database = new Database(this);
