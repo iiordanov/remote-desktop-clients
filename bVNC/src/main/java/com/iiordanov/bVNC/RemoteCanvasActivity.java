@@ -73,6 +73,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.res.ResourcesCompat;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.snackbar.Snackbar;
 import com.iiordanov.bVNC.dialogs.EnterTextDialog;
@@ -143,6 +144,10 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     ExtraKeysPagerAdapter extraKeysPagerAdapter;
     boolean extraKeysHidden = false;
     volatile boolean softKeyboardUp;
+    volatile boolean softKeyboardUpAtLastLayout;
+    boolean pendingKeyboardShowFromMenu;
+    int menuKeyboardShowAttempts;
+    Runnable keyboardShowRetry = this::retryKeyboardShow;
     RemoteToolbar toolbar;
     View rootView;
     ActionBarHider actionBarHider = new ActionBarHider();
@@ -267,7 +272,31 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         canvas.setForegrounded(hasFocus);
         if (hasFocus) {
             controlImmersive();
+            if (pendingKeyboardShowFromMenu) {
+                pendingKeyboardShowFromMenu = false;
+                menuKeyboardShowAttempts = 0;
+                canvas.postDelayed(keyboardShowRetry, 400);
+            }
+        } else {
+            cancelKeyboardShowChain();
         }
+    }
+
+    private void retryKeyboardShow() {
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+        if (isKeyboardShown() || ++menuKeyboardShowAttempts > 3) {
+            return;
+        }
+        showKeyboard();
+        canvas.postDelayed(keyboardShowRetry, 500);
+    }
+
+    private void cancelKeyboardShowChain() {
+        pendingKeyboardShowFromMenu = false;
+        menuKeyboardShowAttempts = 0;
+        canvas.removeCallbacks(keyboardShowRetry);
     }
 
     @SuppressLint("ObsoleteSdkInt")
@@ -483,16 +512,20 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             // Soft Kbd gone, shift the extra keys toolbar down.
             if (extraKeysToolbar != null) {
                 shiftToolbar(r, diffLayoutKeysPosition, diffToolbarPosition, standardToolbarPositionX, standardToolbarPositionY, direction);
-                if (softKeyboardUp) {
-                    Log.d(TAG, "onGlobalLayout: softKeyboardUp was true, but keyboard is now hidden. Hiding on-screen buttons");
-                    setExtraKeysVisibility(View.GONE, false);
+                if (softKeyboardUpAtLastLayout) {
+                    Log.d(TAG, "onGlobalLayout: keyboard was up at last layout, but keyboard is now hidden. Hiding on-screen buttons");
+                    hideExtraKeys();
                     canvas.invalidate();
                 }
             }
             softKeyboardUp = false;
+            softKeyboardUpAtLastLayout = false;
+            if (menuKeyboardShowAttempts > 0)
+                cancelKeyboardShowChain();
         } else {
             Log.d(TAG, "onGlobalLayout: More than 19% of screen is covered");
             softKeyboardUp = true;
+            softKeyboardUpAtLastLayout = true;
             String direction = "up";
             //  Soft Kbd up, shift the extra keys toolbar up.
             if (extraKeysToolbar != null) {
@@ -755,6 +788,13 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         return keyCode;
     }
 
+    private void hideExtraKeys() {
+        extraKeysToolbar.setVisibility(View.GONE);
+        if (extraKeysPageIndicator != null)
+            extraKeysPageIndicator.setVisibility(View.GONE);
+        extraKeysToolbar.invalidate();
+    }
+
     /**
      * Sets the visibility of the extra keys appropriately.
      */
@@ -775,18 +815,15 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
             return;
         }
 
-        if (visibility == View.GONE) {
-            extraKeysToolbar.setVisibility(View.GONE);
-            if (extraKeysPageIndicator != null)
-                extraKeysPageIndicator.setVisibility(View.GONE);
-            extraKeysToolbar.invalidate();
-        }
+        if (visibility == View.GONE)
+            hideExtraKeys();
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         Log.i(TAG, "onPause called.");
+        cancelKeyboardShowChain();
         try {
             InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             imm.hideSoftInputFromWindow(canvas.getWindowToken(), 0);
@@ -1361,11 +1398,21 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
     }
 
     public void toggleKeyboard(MenuItem menuItem) {
-        if (softKeyboardUp) {
+        if (isKeyboardShown()) {
             hideKeyboard();
+        } else if (menuItem.getItemId() == R.id.menuToggleKeyboard) {
+            pendingKeyboardShowFromMenu = true;
         } else {
             showKeyboard();
         }
+    }
+
+    private boolean isKeyboardShown() {
+        WindowInsetsCompat insets = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ?
+                ViewCompat.getRootWindowInsets(canvas) : null;
+        if (insets != null)
+            return insets.isVisible(WindowInsetsCompat.Type.ime());
+        return softKeyboardUp;
     }
 
     public void showKeyboard() {
@@ -1378,6 +1425,7 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
 
     public void hideKeyboard() {
         Log.i(TAG, "Hiding keyboard and hiding action bar");
+        cancelKeyboardShowChain();
         canvas.requestFocus();
         Utils.hideKeyboard(this, getCurrentFocus());
         softKeyboardUp = false;

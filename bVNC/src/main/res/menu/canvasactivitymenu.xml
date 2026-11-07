@@ -24,6 +24,12 @@
         app:showAsAction="always" />
 
     <item
+        android:id="@+id/menuToggleKeyboard"
+        android:onClick="toggleKeyboard"
+        android:title="@string/toggle_keyboard"
+        app:showAsAction="never" />
+
+    <item
         android:id="@+id/actionScrollWheel"
         app:actionViewClass="com.iiordanov.bVNC.input.ScrollWheelButton"
         android:title="@string/scroll_wheel"
