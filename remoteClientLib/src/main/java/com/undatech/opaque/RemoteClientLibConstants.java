@@ -29,6 +29,19 @@ public class RemoteClientLibConstants {
     public final static int RDP_GEOM_SELECT_CUSTOM = 2;
     public final static int RDP_GEOM_SELECT_AUTO = 3;
 
+    // Bounds for the user-selectable custom display geometry.
+    public final static int CUSTOM_GEOMETRY_DEFAULT_WIDTH = 1024;
+    public final static int CUSTOM_GEOMETRY_DEFAULT_HEIGHT = 768;
+    public final static int CUSTOM_GEOMETRY_MIN_WIDTH = 80;
+    public final static int CUSTOM_GEOMETRY_MIN_HEIGHT = 80;
+
+    /**
+     * Clamps a user-supplied custom geometry dimension up to the protocol minimum.
+     */
+    public static int clampCustomGeometryDimension(int requested, int minimum) {
+        return Math.max(requested, minimum);
+    }
+
     public static final int DIALOG_X509_CERT = 1;
     public static final int DIALOG_SSH_CERT = 2;
     public static final int DIALOG_RDP_CERT = 3;

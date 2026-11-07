@@ -82,8 +82,8 @@ public class ConnectionSettings extends AbstractConnectionBean implements Serial
 
     private int extraKeysToggleType = Constants.EXTRA_KEYS_ON;
 
-    private int rdpWidth = 0;
-    private int rdpHeight = 0;
+    private int rdpWidth = RemoteClientLibConstants.CUSTOM_GEOMETRY_DEFAULT_WIDTH;
+    private int rdpHeight = RemoteClientLibConstants.CUSTOM_GEOMETRY_DEFAULT_HEIGHT;
     private int rdpResType = RemoteClientLibConstants.RDP_GEOM_SELECT_CUSTOM;
 
     private boolean useLastPositionToolbar = true;
@@ -914,8 +914,8 @@ public class ConnectionSettings extends AbstractConnectionBean implements Serial
         ovirtCaData = sp.getString("ovirtCaData", "").trim();
         layoutMap = sp.getString("layoutMap", RemoteClientLibConstants.DEFAULT_LAYOUT_MAP).trim();
         scaleMode = sp.getString("scaleMode", ImageView.ScaleType.MATRIX.toString()).trim();
-        rdpWidth = sp.getInt("rdpWidth", 0);
-        rdpHeight = sp.getInt("rdpHeight", 0);
+        rdpWidth = sp.getInt("rdpWidth", RemoteClientLibConstants.CUSTOM_GEOMETRY_DEFAULT_WIDTH);
+        rdpHeight = sp.getInt("rdpHeight", RemoteClientLibConstants.CUSTOM_GEOMETRY_DEFAULT_HEIGHT);
         rdpResType = sp.getInt("rdpResType", RemoteClientLibConstants.RDP_GEOM_SELECT_CUSTOM);
         useLastPositionToolbar = sp.getBoolean("useLastPositionToolbar", true);
         useLastPositionToolbarX = sp.getInt("useLastPositionToolbarX", 0);
@@ -1029,7 +1029,8 @@ public class ConnectionSettings extends AbstractConnectionBean implements Serial
 
     @Override
     public void setRdpWidth(int rdpWidth) {
-        this.rdpWidth = rdpWidth;
+        this.rdpWidth = RemoteClientLibConstants.clampCustomGeometryDimension(rdpWidth,
+                RemoteClientLibConstants.CUSTOM_GEOMETRY_MIN_WIDTH);
     }
 
     @Override
@@ -1039,7 +1040,8 @@ public class ConnectionSettings extends AbstractConnectionBean implements Serial
 
     @Override
     public void setRdpHeight(int rdpHeight) {
-        this.rdpHeight = rdpHeight;
+        this.rdpHeight = RemoteClientLibConstants.clampCustomGeometryDimension(rdpHeight,
+                RemoteClientLibConstants.CUSTOM_GEOMETRY_MIN_HEIGHT);
     }
 
     @Override

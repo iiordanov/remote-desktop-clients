@@ -22,6 +22,7 @@ import com.iiordanov.bVNC.protocol.GettingConnectionSettingsException;
 import com.iiordanov.util.UriIntentParser;
 import com.undatech.opaque.Connection;
 import com.undatech.opaque.ConnectionSettings;
+import com.undatech.opaque.RemoteClientLibConstants;
 import com.undatech.opaque.util.FileUtils;
 import com.undatech.remoteClientUi.R;
 
@@ -983,7 +984,8 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
     }
 
     public void setRdpWidth(int arg_rdpWidth) {
-        gen_rdpWidth = arg_rdpWidth;
+        gen_rdpWidth = RemoteClientLibConstants.clampCustomGeometryDimension(arg_rdpWidth,
+                RemoteClientLibConstants.CUSTOM_GEOMETRY_MIN_WIDTH);
     }
 
     public int getRdpHeight() {
@@ -991,7 +993,8 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
     }
 
     public void setRdpHeight(int arg_rdpHeight) {
-        gen_rdpHeight = arg_rdpHeight;
+        gen_rdpHeight = RemoteClientLibConstants.clampCustomGeometryDimension(arg_rdpHeight,
+                RemoteClientLibConstants.CUSTOM_GEOMETRY_MIN_HEIGHT);
     }
 
     public int getRdpColor() {

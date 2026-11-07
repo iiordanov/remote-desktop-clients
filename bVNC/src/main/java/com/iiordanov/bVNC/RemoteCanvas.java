@@ -214,7 +214,8 @@ public class RemoteCanvas extends AppCompatImageView implements Viewable {
         int w = getRemoteWidth(getWidth(), getHeight());
         if (!connection.isRequestingNewDisplayResolution() &&
                 connection.getRdpResType() == RemoteClientLibConstants.RDP_GEOM_SELECT_CUSTOM) {
-            w = connection.getRdpWidth();
+            w = RemoteClientLibConstants.clampCustomGeometryDimension(
+                    connection.getRdpWidth(), RemoteClientLibConstants.CUSTOM_GEOMETRY_MIN_WIDTH);
         }
         Log.d(TAG, "Width requested: " + w);
         return w;
@@ -228,7 +229,8 @@ public class RemoteCanvas extends AppCompatImageView implements Viewable {
         int h = getRemoteHeight(getWidth(), getHeight());
         if (!connection.isRequestingNewDisplayResolution() &&
                 connection.getRdpResType() == RemoteClientLibConstants.RDP_GEOM_SELECT_CUSTOM) {
-            h = connection.getRdpHeight();
+            h = RemoteClientLibConstants.clampCustomGeometryDimension(
+                    connection.getRdpHeight(), RemoteClientLibConstants.CUSTOM_GEOMETRY_MIN_HEIGHT);
         }
         Log.d(TAG, "Height requested: " + h);
         return h;
