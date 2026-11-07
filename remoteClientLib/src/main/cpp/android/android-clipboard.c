@@ -30,6 +30,14 @@ spice_clipboard* spice_clipboard_alloc() {
     return clipboard;
 }
 
+void spice_clipboard_free(spice_clipboard* clipboard) {
+    if (clipboard == NULL) {
+        return;
+    }
+    free(clipboard->buffer);
+    free(clipboard);
+}
+
 void spice_clipboard_connect_signals(SpiceChannel* channel, spice_connection *conn) {
         g_signal_connect(channel, "main-clipboard-selection",
                 G_CALLBACK(spice_clipboard_selection_handler), conn);
@@ -59,12 +67,18 @@ void spice_clipboard_selection_handler(
     clipboard->length = MIN(size, clipboard->available - 1);
     strncpy(clipboard->buffer, data, clipboard->length);
     strncpy(clipboard->buffer + clipboard->length, "\0", 1);
-    JNIEnv *env = NULL;
-    gboolean attached = attachThreadToJvm(&env);
-    jstring jdata = (*env)->NewStringUTF(env, clipboard->buffer);
-    (*env)->CallStaticVoidMethod(env, jni_connector_class, jni_remote_clipboard_changed, jdata);
-    if (attached) {
-        detachThreadFromJvm ();
+    jstring jdata;
+    gsize utf16_items = 0;
+    gunichar2 *utf16 = g_utf8_to_utf16(clipboard->buffer, -1, NULL, NULL, &utf16_items);
+    if (utf16 != NULL) {
+        jdata = new_java_string_utf16((const jchar *) utf16, (jsize) utf16_items);
+        g_free(utf16);
+    } else {
+        static const jchar empty[1] = { 0 };
+        jdata = new_java_string_utf16(empty, 0);
+    }
+    if (jdata != NULL) {
+        call_spice_communicator(jni_remote_clipboard_changed, jdata);
     }
 }
 

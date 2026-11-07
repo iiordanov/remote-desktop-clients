@@ -58,6 +58,9 @@ static void spice_display_dispose(GObject *obj)
     //                                         display);
     //    d->clipboard_primary = NULL;
     //}
+    if (global_display == display) {
+        global_display = NULL;
+    }
     if (d->session) {
         g_signal_handlers_disconnect_by_func(d->session, G_CALLBACK(channel_new),
                                              display);
@@ -66,6 +69,7 @@ static void spice_display_dispose(GObject *obj)
         g_object_unref(d->session);
         d->session = NULL;
     }
+    G_OBJECT_CLASS(spice_display_parent_class)->dispose(obj);
 }
 
 static void spice_display_finalize(GObject *obj)
@@ -77,6 +81,9 @@ static void spice_display_finalize(GObject *obj)
 
 static void spice_display_class_init(SpiceDisplayClass *klass)
 {
+    GObjectClass *gobject_class = G_OBJECT_CLASS(klass);
+    gobject_class->dispose = spice_display_dispose;
+    gobject_class->finalize = spice_display_finalize;
     g_type_class_add_private(klass, sizeof(SpiceDisplayPrivate));
 }
 
@@ -327,15 +334,8 @@ static void cursor_move(SpiceCursorChannel *channel, gint x, gint y, gpointer da
     d->mouse_guest_x = x;
     d->mouse_guest_y = y;
 
-    JNIEnv* env;
-    gboolean attached = attachThreadToJvm (&env);
-
-    // Tell the UI that it needs to send in the bitmap to be updated and to redraw.
-    (*env)->CallStaticVoidMethod(env, jni_connector_class, jni_mouse_update, x, y);
-
-    if (attached) {
-        detachThreadFromJvm ();
-    }
+    // Tell the UI where the guest cursor is.
+    call_spice_communicator(jni_mouse_update, x, y);
 }
 
 static void cursor_hide(SpiceCursorChannel *channel, gpointer data) {

@@ -84,6 +84,7 @@ struct spice_connection {
     gboolean         agent_connected;
     int              channels;
     int              disconnecting;
+    int              destroyed;
 };
 
 spice_connection *connection_new(void);

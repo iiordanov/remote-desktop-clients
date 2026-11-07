@@ -59,10 +59,11 @@ static void destroy_spice_window(SpiceWindow *win)
         return;
 
     SPICE_DEBUG("destroy window (#%d:%d)", win->id, win->monitor_id);
-    //g_object_unref(win->ag);
-    //g_object_unref(win->ui);
-    //gtk_widget_destroy(win->toplevel);
-    g_object_unref(win);
+    if (win->spice != NULL) {
+        g_object_unref(win->spice);
+        win->spice = NULL;
+    }
+    g_free(win);
 }
 
 /* ------------------------------------------------------------------ */
@@ -85,35 +86,35 @@ static void main_channel_event(SpiceChannel *channel, SpiceChannelEvent event,
     case SPICE_CHANNEL_CLOSED:
         /* this event is only sent if the channel was successfully opened before */
         g_message("main channel: closed");
-        sendMessage(g_env, 5, "Connection failed."); /* SPICE_CONNECT_FAILURE */
+        sendMessage(5, "Connection failed."); /* SPICE_CONNECT_FAILURE */
         connection_disconnect(conn);
         break;
     case SPICE_CHANNEL_ERROR_IO:
-        sendMessage(g_env, 5, "Connection failed."); /* SPICE_CONNECT_FAILURE */
+        sendMessage(5, "Connection failed."); /* SPICE_CONNECT_FAILURE */
         connection_disconnect(conn);
         break;
     case SPICE_CHANNEL_ERROR_TLS:
         g_message("main channel: tls error while connecting");
         __android_log_write(ANDROID_LOG_ERROR, "main_channel_event", "TLS error.");
-        sendMessage(g_env, 45, "TLS error."); /* SPICE_TLS_ERROR */
+        sendMessage(45, "TLS error."); /* SPICE_TLS_ERROR */
         connection_disconnect(conn);
         break;
     case SPICE_CHANNEL_ERROR_LINK:
         g_message("main channel: link error while connecting");
         __android_log_write(ANDROID_LOG_ERROR, "main_channel_event", "Link failed.");
-        sendMessage(g_env, 5, "Link failed."); /* SPICE_CONNECT_FAILURE */
+        sendMessage(5, "Link failed."); /* SPICE_CONNECT_FAILURE */
         connection_disconnect(conn);
         break;
     case SPICE_CHANNEL_ERROR_CONNECT:
         g_message("main channel: failed to connect");
         __android_log_write(ANDROID_LOG_ERROR, "main_channel_event", "Connection failed.");
-        sendMessage(g_env, 5, "Connection failed."); /* SPICE_CONNECT_FAILURE */
+        sendMessage(5, "Connection failed."); /* SPICE_CONNECT_FAILURE */
         connection_disconnect(conn);
         break;
     case SPICE_CHANNEL_ERROR_AUTH:
         g_warning("main channel: auth failure (wrong password?)");
         strcpy(password, "");
-        sendMessage(g_env, 20, "Authentication failed."); /* GET_SPICE_PASSWORD */
+        sendMessage(20, "Authentication failed."); /* GET_SPICE_PASSWORD */
         connection_disconnect(conn);
         break;
     default:
@@ -286,6 +287,7 @@ spice_connection *connection_new(void)
     SpiceUsbDeviceManager *manager;
 
     conn = g_new0(spice_connection, 1);
+    /* Deliberate leak: freeing here underflows a libusb refcount upstream. */
     conn->usbDevices = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, NULL);
 
     conn->session = spice_session_new();
@@ -329,23 +331,38 @@ void connection_disconnect(spice_connection *conn)
 {
     if (conn->disconnecting)
         return;
-    connection_destroy(conn->session, conn);
     conn->disconnecting = true;
-    spice_session_disconnect(conn->session);
+    /* Without channels the "disconnected" signal never fires, so destroy directly. */
+    GList *channels = spice_session_get_channels(conn->session);
+    gboolean had_channels = channels != NULL;
+    g_list_free(channels);
+    if (had_channels) {
+        spice_session_disconnect(conn->session);
+    } else {
+        connection_destroy(conn->session, conn);
+    }
 }
 
 static void connection_destroy(SpiceSession *session, spice_connection *conn)
 {
-    if (conn->disconnecting)
+    if (conn->destroyed)
         return;
+    conn->destroyed = true;
 
     __android_log_write(ANDROID_LOG_INFO, "android-spicy", "connection_destroy called");
+
+    g_hash_table_destroy(conn->usbDevices);
+    conn->usbDevices = NULL;
+    if (global_conn == conn) {
+        global_conn = NULL;
+    }
+
+    connections--;
+    SPICE_DEBUG("%s (%d)", __FUNCTION__, connections);
 
     g_object_unref(session);
     g_free(conn);
 
-    connections--;
-    SPICE_DEBUG("%s (%d)", __FUNCTION__, connections);
     if (connections > 0) {
         return;
     }

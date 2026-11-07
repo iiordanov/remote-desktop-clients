@@ -30,6 +30,7 @@ typedef struct spice_clipboard {
 } spice_clipboard;
 
 spice_clipboard* spice_clipboard_alloc();
+void spice_clipboard_free(spice_clipboard* clipboard);
 void spice_clipboard_connect_signals(SpiceChannel* channel, spice_connection *conn);
 void spice_clipboard_selection_handler(
     SpiceMainChannel* channel, guint selection, guint type, gpointer data, guint size, spice_connection *conn);

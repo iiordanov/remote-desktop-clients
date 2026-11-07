@@ -67,6 +67,26 @@ extern gboolean soundInitialized;
 extern gchar *oVirtUser;
 extern gchar *oVirtPassword;
 extern spice_clipboard *clipboard;
+
+gboolean spice_main_loop_is_running(void);
+
+void clear_pending_exception(JNIEnv *env);
+
+/* All native -> SpiceCommunicator callbacks go through the dispatcher; it attaches
+ * the thread if needed and clears exceptions. The string builders clear exceptions
+ * too, including when a string allocation fails. */
+void call_spice_communicator(jmethodID method, ...);
+
+jstring new_java_string(const gchar *text);
+
+jstring new_java_string_utf16(const jchar *chars, jsize len);
+
+/* Bumped every time a session main loop starts. */
+guint spice_session_generation(void);
+
+void spice_dispatch_guard_lock(void);
+
+void spice_dispatch_guard_unlock(void);
 #endif
 
 inline gboolean attachThreadToJvm(JNIEnv **env) {
@@ -113,4 +133,4 @@ int openUsbDevice(int vid, int pid);
 
 int get_usb_device_fd(libusb_device *device);
 
-void sendMessage(JNIEnv *env, const int messageID, const gchar *message_text);
+void sendMessage(const int messageID, const gchar *message_text);

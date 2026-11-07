@@ -22,6 +22,7 @@
 #include <jni.h>
 #include <android/bitmap.h>
 #include <string.h>
+#include <unistd.h>
 
 #define ANDROID_SERVICE_C
 
@@ -38,6 +39,8 @@
 
 static gboolean disconnect(gpointer user_data);
 
+gboolean spice_main_loop_is_running(void);
+
 int startVncSession(JNIEnv *env, const gchar *gport, const gchar *ghost, const gchar *ticket);
 
 int startSpiceSession(
@@ -52,6 +55,23 @@ int lookupVmAndStartScreenSession(
         const gboolean didPowerOn, const gchar *sso_token, OvirtCollection *vms,
         OvirtProxy *proxy, const char *vm_name
 );
+
+static guint session_generation = 0;
+
+// Serializes running-check plus generation capture against the generation bump.
+static GMutex dispatch_guard;
+
+void spice_dispatch_guard_lock(void) {
+    g_mutex_lock(&dispatch_guard);
+}
+
+void spice_dispatch_guard_unlock(void) {
+    g_mutex_unlock(&dispatch_guard);
+}
+
+guint spice_session_generation() {
+    return g_atomic_int_get(&session_generation);
+}
 
 static void spice_session_setup_from_vv(VirtViewerFile *file, SpiceSession *session, gboolean enable_audio) {
     g_return_if_fail(VIRT_VIEWER_IS_FILE(file));
@@ -206,23 +226,25 @@ void spice_session_setup(
     g_object_set(session, "enable-usbredir", TRUE, NULL);
 }
 
-static void signal_handler(int signal, siginfo_t *info, void *reserved) {
-    char buffer[50];
-    snprintf(buffer, 50, "Signal handler called with signal: %d,", signal);
-    __android_log_write(ANDROID_LOG_ERROR, "signal_handler", buffer);
-    disconnect(NULL);
-    // At this point it appears impossible to exit gracefully.
-    kill(getpid(), SIGKILL);
-}
-
 /**
  * Implementation of the function used to trigger a disconnect.
  */
+typedef struct {
+    guint generation;
+} DisconnectRequest;
+
 static gboolean disconnect(gpointer user_data) {
+    DisconnectRequest *request = (DisconnectRequest *) user_data;
+    gboolean current = request->generation == spice_session_generation();
+    g_free(request);
+    if (!current || global_conn == NULL) {
+        return FALSE;
+    }
     __android_log_write(ANDROID_LOG_INFO, "disconnect", "Disconnecting the session.");
     connection_disconnect(global_conn);
     return FALSE;
 }
+
 
 /**
  * Called from the JVM, this function causes the SPICE client to disconnect from the server
@@ -234,7 +256,15 @@ void Java_com_undatech_opaque_SpiceCommunicator_SpiceClientDisconnect(
         jobject obj
 ) {
     __android_log_write(ANDROID_LOG_INFO, "spiceDisconnect", "Disconnecting.");
-    g_main_context_invoke(NULL, disconnect, NULL);
+    spice_dispatch_guard_lock();
+    if (!spice_main_loop_is_running()) {
+        spice_dispatch_guard_unlock();
+        return;
+    }
+    DisconnectRequest *request = g_new(DisconnectRequest, 1);
+    request->generation = spice_session_generation();
+    g_main_context_invoke(NULL, disconnect, request);
+    spice_dispatch_guard_unlock();
 }
 
 gboolean getJvmAndMethodReferences(JNIEnv *env) {
@@ -246,8 +276,15 @@ gboolean getJvmAndMethodReferences(JNIEnv *env) {
     }
 
     // Find the jclass reference and get a Global reference for it for use in other threads.
-    jclass local_class = (*env)->FindClass(env, "com/undatech/opaque/SpiceCommunicator");
-    jni_connector_class = (jclass)((*env)->NewGlobalRef(env, local_class));
+    if (jni_connector_class == NULL) {
+        jclass local_class = (*env)->FindClass(env, "com/undatech/opaque/SpiceCommunicator");
+        if (local_class == NULL) {
+            __android_log_write(ANDROID_LOG_ERROR, "getJvmAndMethodReferences",
+                                "ERROR: Could not find SpiceCommunicator class.");
+            return FALSE;
+        }
+        jni_connector_class = (jclass)((*env)->NewGlobalRef(env, local_class));
+    }
 
     // Get global method IDs for callback methods.
     jni_settings_changed = (*env)->GetStaticMethodID(env, jni_connector_class, "OnSettingsChanged", "(IIII)V");
@@ -300,11 +337,6 @@ Java_com_undatech_opaque_SpiceCommunicator_SpiceClientConnect(
     result = spiceClientConnect(host, port, tls_port, password, ca_file, ba, cert_subj, sound, NULL);
 
     g_byte_array_unref(ba);
-
-    jvm = NULL;
-    jni_connector_class = NULL;
-    jni_settings_changed = NULL;
-    jni_graphics_update = NULL;
     return result;
 }
 
@@ -338,13 +370,19 @@ int connectSession(spice_connection *conn) {
 
     __android_log_write(ANDROID_LOG_INFO, "connectSession", "Calling connection_connect()");
 
+    spice_clipboard_free(clipboard);
     clipboard = spice_clipboard_alloc();
 
-    mainloop = g_main_loop_new(NULL, FALSE);
+    if (mainloop == NULL) {
+        mainloop = g_main_loop_new(NULL, FALSE);
+    }
 
     connection_connect(conn);
     if (connections > 0) {
         global_conn = conn;
+        spice_dispatch_guard_lock();
+        g_atomic_int_inc(&session_generation);
+        spice_dispatch_guard_unlock();
         __android_log_write(ANDROID_LOG_INFO, "connectSession", "Starting main loop");
         g_main_loop_run(mainloop);
         __android_log_write(ANDROID_LOG_INFO, "connectSession", "Exiting main loop");
@@ -353,7 +391,6 @@ int connectSession(spice_connection *conn) {
         result = 1;
     }
 
-    g_object_unref(mainloop);
     return result;
 }
 
@@ -361,16 +398,8 @@ int connectSession(spice_connection *conn) {
 JNIEXPORT JNICALL
 
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
-    struct sigaction handler;
-    memset(&handler, 0, sizeof(handler));
-    handler.sa_sigaction = signal_handler;
-    handler.sa_flags = SA_SIGINFO;
-    sigaction(SIGILL, &handler, NULL);
-    sigaction(SIGABRT, &handler, NULL);
-    sigaction(SIGBUS, &handler, NULL);
-    sigaction(SIGFPE, &handler, NULL);
-    sigaction(SIGSEGV, &handler, NULL);
-    sigaction(SIGSTKFLT, &handler, NULL);
+    // Keep libusb chatter at informational level.
+    libusb_set_option(NULL, LIBUSB_OPTION_LOG_LEVEL, LIBUSB_LOG_LEVEL_INFO);
     return (JNI_VERSION_1_6);
 }
 
@@ -427,21 +456,84 @@ static gboolean parse_ovirt_uri(const gchar *uri_str, char **rest_uri, char **na
 }
 
 
-void sendMessage(
-        JNIEnv *env, const int messageID, const gchar *message_text
-) {
-    gboolean attached = FALSE;
+void clear_pending_exception(JNIEnv *env) {
     if (env == NULL) {
-        attached = attachThreadToJvm(&env);
+        return;
     }
-    jclass class = (*env)->FindClass(env, "com/undatech/opaque/SpiceCommunicator");
-    jmethodID sendMessage = (*env)->GetStaticMethodID(env, class, "sendMessageWithText", "(ILjava/lang/String;)V");
-    jstring messageText = (*env)->NewStringUTF(env, message_text);
-    (*env)->CallStaticVoidMethod(env, class, sendMessage, messageID, messageText);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+    }
+}
 
+/* Every fire-and-forget callback into SpiceCommunicator runs through here. The calls
+ * are best effort: a Java exception left pending would abort the next JNI call made
+ * on these pooled, re-attaching threads, so the dispatcher logs and drops it. A failed
+ * attach yields a NULL env, which likewise must never be dereferenced. */
+void call_spice_communicator(jmethodID method, ...) {
+    JNIEnv *env;
+    gboolean attached = attachThreadToJvm(&env);
+    if (method != NULL && env != NULL && !(*env)->ExceptionCheck(env)) {
+        va_list args;
+        va_start(args, method);
+        (*env)->CallStaticVoidMethodV(env, jni_connector_class, method, args);
+        va_end(args);
+    }
+    clear_pending_exception(env);
     if (attached) {
         detachThreadFromJvm();
     }
+}
+
+/* jstring builders for callback arguments. On failure the exception that ART may
+ * leave pending is dropped here instead of poisoning a later call. */
+jstring new_java_string(const gchar *text) {
+    JNIEnv *env;
+    gboolean attached = attachThreadToJvm(&env);
+    jstring result = (text == NULL || env == NULL) ? NULL : (*env)->NewStringUTF(env, text);
+    if (result == NULL) {
+        clear_pending_exception(env);
+    }
+    if (attached) {
+        detachThreadFromJvm();
+    }
+    return result;
+}
+
+jstring new_java_string_utf16(const jchar *chars, jsize len) {
+    JNIEnv *env;
+    gboolean attached = attachThreadToJvm(&env);
+    jstring result = env == NULL ? NULL : (*env)->NewString(env, chars, len);
+    if (result == NULL) {
+        clear_pending_exception(env);
+    }
+    if (attached) {
+        detachThreadFromJvm();
+    }
+    return result;
+}
+
+static jmethodID send_message_method(JNIEnv *env) {
+    /* Cached; the benign race re-looks-up the same method. Sent messages can arrive
+     * before connectSession has populated the other cached method IDs. */
+    static jmethodID method = NULL;
+    if (method == NULL && jni_connector_class != NULL) {
+        method = (*env)->GetStaticMethodID(env, jni_connector_class,
+                                           "sendMessageWithText", "(ILjava/lang/String;)V");
+        clear_pending_exception(env);
+    }
+    return method;
+}
+
+void sendMessage(const int messageID, const gchar *message_text) {
+    jstring messageText = new_java_string(message_text);
+    JNIEnv *env;
+    gboolean attached = attachThreadToJvm(&env);
+    jmethodID method = env == NULL ? NULL : send_message_method(env);
+    if (attached) {
+        detachThreadFromJvm();
+    }
+    call_spice_communicator(method, messageID, messageText);
 }
 
 gboolean reportIfSslError(JNIEnv *env, const gchar *message) {
@@ -449,7 +541,7 @@ gboolean reportIfSslError(JNIEnv *env, const gchar *message) {
                            g_strcmp0(message, "Unacceptable TLS certificate") == 0);
     if (ssl_failed) {
         __android_log_write(ANDROID_LOG_ERROR, "reportIfSslError", "TLS Error.");
-        sendMessage(env, 26, message); /* Constants.OVIRT_SSL_HANDSHAKE_FAILURE */
+        sendMessage(26, message); /* Constants.OVIRT_SSL_HANDSHAKE_FAILURE */
     }
     return ssl_failed;
 }
@@ -464,7 +556,7 @@ static gboolean authenticationCallback(
     __android_log_write(ANDROID_LOG_DEBUG, "authenticationCallback", "authenticationCallback called.");
     if (retrying) {
         __android_log_write(ANDROID_LOG_ERROR, "authenticationCallback", "Authentication has failed.");
-        sendMessage(NULL, 25, "Authentication Failure."); /* Constants.OVIRT_AUTH_FAILURE */
+        sendMessage(25, "Authentication Failure."); /* Constants.OVIRT_AUTH_FAILURE */
     } else {
         g_object_set(
                 G_OBJECT(proxy), "username", oVirtUser, "password", oVirtPassword, NULL
@@ -477,7 +569,7 @@ static void send_vm_names_to_ui(JNIEnv *env, OvirtCollection *vms) {
     GHashTable *name_to_vm_map = ovirt_collection_get_resources(vms);
     if (g_hash_table_size(name_to_vm_map) == 0) {
         __android_log_write(ANDROID_LOG_ERROR, "send_vm_names_to_ui", "No VMs found for user.");
-        sendMessage(env, 28, "No available VMs found for user."); /* Constants.NO_VM_FOUND_FOR_USER */
+        sendMessage(28, "No available VMs found for user."); /* Constants.NO_VM_FOUND_FOR_USER */
     }
 
     GHashTableIter iter;
@@ -491,10 +583,10 @@ static void send_vm_names_to_ui(JNIEnv *env, OvirtCollection *vms) {
     while (g_hash_table_iter_next(&iter, &vmname, &vm)) {
         __android_log_write(ANDROID_LOG_DEBUG, "send_vm_names_to_ui", (char *) vmname);
 
-        jstring vmName = (*env)->NewStringUTF(env, vmname);
+        jstring vmName = new_java_string((const gchar *) vmname);
         if (vmName != NULL) {
             // Call back into SpiceCommunicator to add this VM to the list
-            (*env)->CallStaticVoidMethod(env, class, jniAddVm, vmName);
+            call_spice_communicator(jniAddVm, vmName);
         }
     }
 }
@@ -525,7 +617,7 @@ Java_com_undatech_opaque_SpiceCommunicator_StartSessionFromVvFile(
     if (error) {
         __android_log_write(ANDROID_LOG_ERROR, "StartSessionFromVvFile", "Error creating vv_file object, error:");
         __android_log_write(ANDROID_LOG_ERROR, "StartSessionFromVvFile", error->message);
-        sendMessage(env, 29, error->message); /* Constants.VV_FILE_ERROR */
+        sendMessage(29, error->message); /* Constants.VV_FILE_ERROR */
         result = -1;
         goto error;
     }
@@ -648,7 +740,7 @@ int CreateOvirtSession(
         // If this is not an SSL error, report a general connection error.
         if (!reportIfSslError(env, error->message)) {
             __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", "Connection failure.");
-            sendMessage(env, 5, error->message); /* Constants.SPICE_CONNECT_FAILURE */
+            sendMessage(5, error->message); /* Constants.SPICE_CONNECT_FAILURE */
         }
         __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", "Failed to fetch API, error:");
         __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", error->message);
@@ -718,7 +810,7 @@ int lookupVmAndStartScreenSession(
 
     if (vm == NULL) {
         __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", "VM returned was null");
-        sendMessage(env, 27,
+        sendMessage(27,
                     "Could not find specified VM, please delete specified VM name and try again."); /* Constants.VM_LOOKUP_FAILED */
         goto error;
     }
@@ -745,7 +837,7 @@ int lookupVmAndStartScreenSession(
         __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", vm_name);
         __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", error->message);
         g_debug("failed to get ticket for %s: %s", vm_name, error->message);
-        sendMessage(env, 5, error->message); /* Constants.SPICE_CONNECT_FAILURE */
+        sendMessage(5, error->message); /* Constants.SPICE_CONNECT_FAILURE */
         goto error;
     }
 
@@ -821,12 +913,12 @@ int startVncSession(JNIEnv *env, const gchar *gport, const gchar *ghost, const g
     jclass class = (*env)->FindClass(env, "com/undatech/opaque/SpiceCommunicator");
     jmethodID launchVncViewer = (*env)->GetStaticMethodID(env, class, "LaunchVncViewer",
                                                           "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
-    jstring vncAddress = (*env)->NewStringUTF(env, ghost);
-    jstring vncPort = (*env)->NewStringUTF(env, gport);
-    jstring vncPassword = (*env)->NewStringUTF(env, ticket);
+    jstring vncAddress = new_java_string(ghost);
+    jstring vncPort = new_java_string(gport);
+    jstring vncPassword = new_java_string(ticket);
     if (vncAddress != NULL && vncPort != NULL && vncPassword != NULL) {
         // Call back into SpiceCommunicator to start external app
-        (*env)->CallStaticVoidMethod(env, class, launchVncViewer, vncAddress, vncPort, vncPassword);
+        call_spice_communicator(launchVncViewer, vncAddress, vncPort, vncPassword);
     } else {
         __android_log_write(ANDROID_LOG_ERROR, "CreateOvirtSession", "One of the parameters was null");
         success = -1;
@@ -838,16 +930,251 @@ int startVncSession(JNIEnv *env, const gchar *gport, const gchar *ghost, const g
 #define  LOGI(...)  __android_log_print(ANDROID_LOG_INFO, "android-service", __VA_ARGS__)
 #define  LOGE(...)  __android_log_print(ANDROID_LOG_ERROR, "android-service", __VA_ARGS__)
 
+/* spice-gtk session, channel and USB APIs must run on connectSession()'s main loop
+ * thread, so these entry points dispatch onto it; stale records free themselves unrun. */
+typedef int16_t (*SpiceMainLoopCall)(gpointer);
+
+gboolean spice_main_loop_is_running() {
+    return mainloop != NULL && g_main_loop_is_running(mainloop);
+}
+
+#define SPICE_MAIN_LOOP_CALL_TIMEOUT_US (5 * G_USEC_PER_SEC)
+
+typedef struct {
+    SpiceMainLoopCall function;
+    gpointer data;
+    int16_t result;
+    guint generation;
+    gboolean finished;
+    gboolean caller_gone;
+    GMutex mutex;
+    GCond cond;
+} SpiceMainLoopCallRecord;
+
+static gboolean spice_run_main_loop_call(gpointer user_data) {
+    SpiceMainLoopCallRecord *call = (SpiceMainLoopCallRecord *) user_data;
+    int16_t result = -1;
+
+    g_mutex_lock(&call->mutex);
+    gboolean stale = call->caller_gone || call->generation != spice_session_generation();
+    g_mutex_unlock(&call->mutex);
+
+    if (!stale) {
+        result = call->function(call->data);
+    }
+    g_free(call->data);
+
+    g_mutex_lock(&call->mutex);
+    call->result = result;
+    call->finished = TRUE;
+    if (call->caller_gone) {
+        g_mutex_unlock(&call->mutex);
+        g_mutex_clear(&call->mutex);
+        g_cond_clear(&call->cond);
+        g_free(call);
+    } else {
+        g_cond_broadcast(&call->cond);
+        g_mutex_unlock(&call->mutex);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static int16_t call_on_spice_main_loop(SpiceMainLoopCall function, gpointer data) {
+    spice_dispatch_guard_lock();
+    if (!spice_main_loop_is_running()) {
+        spice_dispatch_guard_unlock();
+        LOGE("%s: session main loop is not running, dropping call", __FUNCTION__);
+        g_free(data);
+        return -1;
+    }
+    guint generation = spice_session_generation();
+    spice_dispatch_guard_unlock();
+
+    if (g_main_context_is_owner(g_main_context_default())) {
+        int16_t result = function(data);
+        g_free(data);
+        return result;
+    }
+
+    SpiceMainLoopCallRecord *call = g_new0(SpiceMainLoopCallRecord, 1);
+    call->function = function;
+    call->data = data;
+    call->result = -1;
+    call->generation = generation;
+    g_mutex_init(&call->mutex);
+    g_cond_init(&call->cond);
+
+    g_main_context_invoke(NULL, spice_run_main_loop_call, call);
+
+    gint64 deadline = g_get_monotonic_time() + SPICE_MAIN_LOOP_CALL_TIMEOUT_US;
+    g_mutex_lock(&call->mutex);
+    while (!call->finished) {
+        if (!g_cond_wait_until(&call->cond, &call->mutex, deadline)) {
+            if (!call->finished) {
+                LOGE("%s: main loop did not run the call within the timeout", __FUNCTION__);
+                call->caller_gone = TRUE;
+            }
+            break;
+        }
+    }
+    int16_t result = call->result;
+    gboolean caller_owns_record = !call->caller_gone;
+    g_mutex_unlock(&call->mutex);
+
+    if (caller_owns_record) {
+        g_mutex_clear(&call->mutex);
+        g_cond_clear(&call->cond);
+        g_free(call);
+    }
+    return result;
+}
+
+typedef struct {
+    jint fileDescriptor;
+} FdRequest;
+
+/* Strong refs for a pending async op; the manager's session property is weak. */
+typedef struct {
+    SpiceUsbDevice *device;
+    SpiceUsbDeviceManager *manager;
+    SpiceSession *session;
+} UsbAsyncRefs;
+
+static UsbAsyncRefs *usb_async_refs_new(SpiceUsbDeviceManager *manager,
+                                        SpiceSession *session,
+                                        SpiceUsbDevice *device) {
+    UsbAsyncRefs *refs = g_new(UsbAsyncRefs, 1);
+    refs->device = g_boxed_copy(SPICE_TYPE_USB_DEVICE, device);
+    refs->manager = g_object_ref(manager);
+    refs->session = g_object_ref(session);
+    return refs;
+}
+
+static void usb_async_refs_free(UsbAsyncRefs *refs) {
+    g_object_unref(refs->manager);
+    g_object_unref(refs->session);
+    g_boxed_free(SPICE_TYPE_USB_DEVICE, refs->device);
+    g_free(refs);
+}
+
 static void connect_cb(GObject *gobject, GAsyncResult *res, gpointer user_data) {
     LOGD("%s: start", __FUNCTION__);
     SpiceUsbDeviceManager *manager = SPICE_USB_DEVICE_MANAGER(gobject);
+    UsbAsyncRefs *refs = (UsbAsyncRefs *) user_data;
     GError *err = NULL;
     spice_usb_device_manager_connect_device_finish(manager, res, &err);
     if (err) {
         LOGE("%s: failed to redirect device, error: %s", __FUNCTION__, err->message);
+        g_error_free(err);
     } else {
         LOGI("%s: successfully redirected device", __FUNCTION__);
     }
+    usb_async_refs_free(refs);
+}
+
+// Returns the live session's USB device manager, or NULL with the reason logged.
+static SpiceUsbDeviceManager *session_usb_manager(const char *where) {
+    if (global_conn == NULL || global_conn->session == NULL ||
+        !SPICE_IS_SESSION(global_conn->session)) {
+        LOGE("%s: spice session not ready", where);
+        return NULL;
+    }
+    GError *err = NULL;
+    LOGD("%s: calling spice_usb_device_manager_get", where);
+    SpiceUsbDeviceManager *manager = spice_usb_device_manager_get(global_conn->session, &err);
+    if (manager == NULL) {
+        LOGE("%s: spice_usb_device_manager_get returned null manager", where);
+        g_clear_error(&err);
+        return NULL;
+    }
+    if (err != NULL) {
+        LOGE("%s: spice_usb_device_manager_get returned error: %s", where, err->message);
+        g_clear_error(&err);
+        return NULL;
+    }
+    return manager;
+}
+
+static int16_t attach_usb_device_by_fd_on_main_loop(gpointer user_data) {
+    FdRequest *request = (FdRequest *) user_data;
+    GError *err = NULL;
+
+    SpiceUsbDeviceManager *manager = session_usb_manager(__FUNCTION__);
+    if (manager == NULL) {
+        return 0;
+    }
+    if (g_hash_table_contains(global_conn->usbDevices, GINT_TO_POINTER(request->fileDescriptor))) {
+        LOGE("%s: a USB device is already attached on fd %d", __FUNCTION__, request->fileDescriptor);
+        return 0;
+    }
+
+    LOGI("%s: Allocating USB device via spice_usb_allocate_device_for_file_descriptor", __FUNCTION__);
+    SpiceUsbDevice *device = spice_usb_device_manager_allocate_device_for_file_descriptor(manager,
+                                                                                          request->fileDescriptor,
+                                                                                          &err);
+    if (device == NULL) {
+        LOGE("%s: spice_usb_allocate_device_for_file_descriptor returned null", __FUNCTION__);
+        g_clear_error(&err);
+        return 0;
+    } else if (err != NULL) {
+        LOGE("%s: spice_usb_allocate_device_for_file_descriptor returned error: %s", __FUNCTION__,
+             err->message);
+        g_clear_error(&err);
+        return 0;
+    }
+
+    /* Keeps the device addressable for detach. */
+    g_hash_table_insert(global_conn->usbDevices, GINT_TO_POINTER(request->fileDescriptor), device);
+    LOGI("%s: Attaching USB device via spice_usb_device_manager_connect_device_async", __FUNCTION__);
+    spice_usb_device_manager_connect_device_async(manager, device, NULL, connect_cb,
+                                                  usb_async_refs_new(manager, global_conn->session,
+                                                                     device));
+    return 1;
+}
+
+static void disconnect_cb(GObject *gobject, GAsyncResult *res, gpointer user_data) {
+    LOGD("%s: start", __FUNCTION__);
+    SpiceUsbDeviceManager *manager = SPICE_USB_DEVICE_MANAGER(gobject);
+    UsbAsyncRefs *refs = (UsbAsyncRefs *) user_data;
+    GError *err = NULL;
+    spice_usb_device_manager_disconnect_device_finish(manager, res, &err);
+    if (err) {
+        LOGE("%s: failed to disconnect device, error: %s", __FUNCTION__, err->message);
+        g_error_free(err);
+    } else {
+        LOGI("%s: successfully disconnected device", __FUNCTION__);
+    }
+    usb_async_refs_free(refs);
+}
+
+static int16_t detach_usb_device_by_fd_on_main_loop(gpointer user_data) {
+    FdRequest *request = (FdRequest *) user_data;
+
+    SpiceUsbDeviceManager *manager = session_usb_manager(__FUNCTION__);
+    if (manager == NULL) {
+        return 0;
+    }
+
+    SpiceUsbDevice *device = g_hash_table_lookup(global_conn->usbDevices,
+                                                 GINT_TO_POINTER(request->fileDescriptor));
+    if (device == NULL) {
+        LOGE("%s: USB device not found in hash table, not detaching", __FUNCTION__);
+        return 0;
+    }
+
+    /* disconnect_device_async silently no-ops for an unconnected device; drop the entry. */
+    if (!spice_usb_device_manager_is_device_connected(manager, device)) {
+        LOGE("%s: no connected USB device on fd %d", __FUNCTION__, request->fileDescriptor);
+        g_hash_table_remove(global_conn->usbDevices, GINT_TO_POINTER(request->fileDescriptor));
+        return 0;
+    }
+
+    g_hash_table_remove(global_conn->usbDevices, GINT_TO_POINTER(request->fileDescriptor));
+    LOGI("%s: Detaching USB device via spice_usb_device_manager_disconnect_device_async", __FUNCTION__);
+    spice_usb_device_manager_disconnect_device_async(manager, device, NULL, disconnect_cb,
+                                                     usb_async_refs_new(manager, global_conn->session,
+                                                                        device));
+    return 1;
 }
 
 JNIEXPORT JNICALL
@@ -857,47 +1184,9 @@ jboolean Java_com_undatech_opaque_SpiceCommunicator_SpiceAttachUsbDeviceByFileDe
         jobject obj,
         jint fileDescriptor
 ) {
-    GError *err = NULL;
-
-    LOGD("%s: calling spice_usb_device_manager_get", __FUNCTION__);
-    SpiceUsbDeviceManager *manager = spice_usb_device_manager_get(global_conn->session, &err);
-    if (manager == NULL) {
-        LOGE("%s: spice_usb_device_manager_get returned null manager", __FUNCTION__);
-        return FALSE;
-    } else if (err != NULL) {
-        LOGE("%s: spice_usb_device_manager_get returned error: %s", __FUNCTION__, err->message);
-        return FALSE;
-    }
-
-    LOGI("%s: Allocating USB device via spice_usb_allocate_device_for_file_descriptor", __FUNCTION__);
-    SpiceUsbDevice *device = spice_usb_device_manager_allocate_device_for_file_descriptor(manager,
-                                                                                          fileDescriptor,
-                                                                                          &err);
-    if (device == NULL) {
-        LOGE("%s: spice_usb_allocate_device_for_file_descriptor returned null", __FUNCTION__);
-        return FALSE;
-    } else if (err != NULL) {
-        LOGE("%s: spice_usb_allocate_device_for_file_descriptor returned error: %s", __FUNCTION__,
-             err->message);
-        return FALSE;
-    }
-
-    LOGI("%s: Attaching USB device via spice_usb_device_manager_connect_device_async", __FUNCTION__);
-    spice_usb_device_manager_connect_device_async(manager, device, NULL, connect_cb, NULL);
-    g_hash_table_insert(global_conn->usbDevices, GINT_TO_POINTER(fileDescriptor), GINT_TO_POINTER(device));
-    return TRUE;
-}
-
-static void disconnect_cb(GObject *gobject, GAsyncResult *res, gpointer user_data) {
-    LOGD("%s: start", __FUNCTION__);
-    SpiceUsbDeviceManager *manager = SPICE_USB_DEVICE_MANAGER(gobject);
-    GError *err = NULL;
-    spice_usb_device_manager_connect_device_finish(manager, res, &err);
-    if (err) {
-        LOGE("%s: failed to disconnect device, error: %s", __FUNCTION__, err->message);
-    } else {
-        LOGI("%s: successfully disconnected device", __FUNCTION__);
-    }
+    FdRequest *request = g_new(FdRequest, 1);
+    request->fileDescriptor = fileDescriptor;
+    return call_on_spice_main_loop(attach_usb_device_by_fd_on_main_loop, request) == 1;
 }
 
 JNIEXPORT JNICALL
@@ -907,36 +1196,7 @@ jboolean Java_com_undatech_opaque_SpiceCommunicator_SpiceDetachUsbDeviceByFileDe
         jobject obj,
         jint fileDescriptor
 ) {
-    GError *err = NULL;
-    SpiceUsbDevice *device = g_hash_table_lookup(global_conn->usbDevices, GINT_TO_POINTER(fileDescriptor));
-    if (device == NULL) {
-        LOGE("%s: USB device not found in hash table, not detaching", __FUNCTION__);
-        return FALSE;
-    }
-
-    if (global_conn->session == NULL || !SPICE_IS_SESSION(global_conn->session)) {
-        LOGE("%s: spice session not ready", __FUNCTION__);
-        return FALSE;
-    }
-
-    LOGD("%s: calling spice_usb_device_manager_get", __FUNCTION__);
-    SpiceUsbDeviceManager *manager = spice_usb_device_manager_get(global_conn->session, &err);
-    if (manager == NULL) {
-        LOGE("%s: spice_usb_device_manager_get returned null manager", __FUNCTION__);
-        return FALSE;
-    } else if (err != NULL) {
-        LOGE("%s: spice_usb_device_manager_get returned error: %s", __FUNCTION__, err->message);
-        return FALSE;
-    }
-
-    LOGI("%s: Detaching USB device via spice_usb_device_manager_disconnect_device_async", __FUNCTION__);
-    spice_usb_device_manager_disconnect_device_async(manager, device, NULL, disconnect_cb, NULL);
-
-    if (err != NULL) {
-        LOGE("%s: spice_usb_device_manager_disconnect_device_async call returned error: %s",
-             __FUNCTION__, err->message);
-        return FALSE;
-    }
-    g_hash_table_lookup(global_conn->usbDevices, GINT_TO_POINTER(fileDescriptor));
-    return TRUE;
+    FdRequest *request = g_new(FdRequest, 1);
+    request->fileDescriptor = fileDescriptor;
+    return call_on_spice_main_loop(detach_usb_device_by_fd_on_main_loop, request) == 1;
 }
