@@ -1,3 +1,5 @@
+v6.5.1
+- Fixes for intermittent crashes that interfered with new connections
 v6.5.0
 - Improved SPICE proxy support for multi-node clusters
 - Upgrade Android Gradle Plugin (AGP) from 8.13.2 to 9.4.1.

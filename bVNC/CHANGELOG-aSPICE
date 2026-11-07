@@ -1,3 +1,10 @@
+v6.5.1
+- Fixes for intermittent crashes that interfered with new connections
+- Fixes for gesture-typed and input-method text
+- Fixes for uppercase letters and certain symbols being dropped under certain conditions
+- Fixes for emoji and other exotic characters in copy/paste
+- Fixes for .vv files reported as missing when opened from files or links
+- Fixes for unreported out-of-memory on very large remote resolutions
 v6.5.0
 - Fix for arrows, Page Up/Down, Home/End, Insert and Delete sending numeric keypad codes
 - Media and app keys now send the same keys as desktop SPICE clients

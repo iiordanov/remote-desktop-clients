@@ -1,3 +1,6 @@
+v6.5.1
+- Fixes for .rdp files reported as missing when opened from files or links
+- Fixes for unreported out-of-memory on very large remote resolutions
 v6.5.0
 - Improved SPICE proxy support for multi-node clusters
 - Upgrade Android Gradle Plugin (AGP) from 8.13.2 to 9.4.1
