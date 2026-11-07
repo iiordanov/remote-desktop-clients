@@ -297,6 +297,19 @@ gboolean getJvmAndMethodReferences(JNIEnv *env) {
     return TRUE;
 }
 
+static gchar *jstring_to_utf8_copy(JNIEnv *env, jstring str) {
+    if (str == NULL) {
+        return NULL;
+    }
+    const gchar *chars = (*env)->GetStringUTFChars(env, str, NULL);
+    if (chars == NULL) {
+        return NULL;
+    }
+    gchar *copy = g_strdup(chars);
+    (*env)->ReleaseStringUTFChars(env, str, chars);
+    return copy;
+}
+
 JNIEXPORT JNICALL
 
 jint
@@ -306,37 +319,37 @@ Java_com_undatech_opaque_SpiceCommunicator_SpiceClientConnect(
         jstring cs, jboolean sound
 ) {
     g_env = env;
-    const gchar *host = NULL;
-    const gchar *port = NULL;
-    const gchar *tls_port = NULL;
-    const gchar *password = NULL;
-    const gchar *ca_file = NULL;
-    const gchar *ca_cert = NULL;
-    const gchar *cert_subj = NULL;
+    gchar *host = jstring_to_utf8_copy(env, h);
+    gchar *port = jstring_to_utf8_copy(env, p);
+    gchar *tls_port = jstring_to_utf8_copy(env, tp);
+    gchar *password = jstring_to_utf8_copy(env, pw);
+    gchar *ca_file = jstring_to_utf8_copy(env, cf);
+    gchar *ca_cert = jstring_to_utf8_copy(env, ca);
+    gchar *cert_subj = jstring_to_utf8_copy(env, cs);
     GByteArray *ba = NULL;
     int result = 0;
 
     if (!getJvmAndMethodReferences(env)) {
-        return -1;
+        result = -1;
+        goto cleanup;
     }
 
-    host = (*env)->GetStringUTFChars(env, h, NULL);
-    port = (*env)->GetStringUTFChars(env, p, NULL);
-    tls_port = (*env)->GetStringUTFChars(env, tp, NULL);
-    password = (*env)->GetStringUTFChars(env, pw, NULL);
-    if (cf) {
-        ca_file = (*env)->GetStringUTFChars(env, cf, NULL);
+    if (ca_cert != NULL) {
+        ba = g_byte_array_new();
+        g_byte_array_append(ba, (const guint8 *) ca_cert, strlen(ca_cert) + 1);
     }
-    if (ca) {
-        ca_cert = (*env)->GetStringUTFChars(env, ca, NULL);
-        ba = g_byte_array_new_take((guint8 *) ca_cert, strlen(ca_cert) + 1);
-    }
-
-    cert_subj = (*env)->GetStringUTFChars(env, cs, NULL);
 
     result = spiceClientConnect(host, port, tls_port, password, ca_file, ba, cert_subj, sound, NULL);
 
+cleanup:
     g_byte_array_unref(ba);
+    g_free(host);
+    g_free(port);
+    g_free(tls_port);
+    g_free(password);
+    g_free(ca_file);
+    g_free(ca_cert);
+    g_free(cert_subj);
     return result;
 }
 
@@ -612,7 +625,11 @@ Java_com_undatech_opaque_SpiceCommunicator_StartSessionFromVvFile(
         goto error;
     }
 
-    vv_file_name = (gchar * )(*env)->GetStringUTFChars(env, vvFileName, NULL);
+    vv_file_name = jstring_to_utf8_copy(env, vvFileName);
+    if (vv_file_name == NULL) {
+        result = -1;
+        goto error;
+    }
     vv_file = virt_viewer_file_new(vv_file_name, &error);
     if (error) {
         __android_log_write(ANDROID_LOG_ERROR, "StartSessionFromVvFile", "Error creating vv_file object, error:");
@@ -628,7 +645,7 @@ Java_com_undatech_opaque_SpiceCommunicator_StartSessionFromVvFile(
     if (vv_file != NULL)
         g_object_unref(vv_file);
     if (error != NULL)
-        g_object_unref(error);
+        g_error_free(error);
     if (vv_file_name != NULL)
         g_free(vv_file_name);
     return result;
