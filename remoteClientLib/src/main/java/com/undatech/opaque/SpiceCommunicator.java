@@ -32,6 +32,7 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Message;
 import android.util.Log;
 import android.widget.Toast;
@@ -165,19 +166,30 @@ public class SpiceCommunicator extends RfbConnectable {
 
     }
 
+    private static HandlerThread usbReceiverThread;
+
+    private static synchronized Handler usbReceiverHandler() {
+        if (usbReceiverThread == null) {
+            usbReceiverThread = new HandlerThread("UsbReceivers");
+            usbReceiverThread.start();
+        }
+        return new Handler(usbReceiverThread.getLooper());
+    }
+
     private void registerReceiversForUsbDevices(Context context) {
         if (usbEnabled) {
+            Handler scheduler = usbReceiverHandler();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(usbPermissionRequestedReceiver, new IntentFilter(ACTION_USB_PERMISSION), Context.RECEIVER_EXPORTED);
+                context.registerReceiver(usbPermissionRequestedReceiver, new IntentFilter(ACTION_USB_PERMISSION), null, scheduler, Context.RECEIVER_EXPORTED);
             } else {
-                context.registerReceiver(usbPermissionRequestedReceiver, new IntentFilter(ACTION_USB_PERMISSION));
+                context.registerReceiver(usbPermissionRequestedReceiver, new IntentFilter(ACTION_USB_PERMISSION), null, scheduler);
             }
             IntentFilter filter = new IntentFilter();
             filter.addAction("android.hardware.usb.action.USB_STATE");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(usbStateChangedReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                context.registerReceiver(usbStateChangedReceiver, filter, null, scheduler, Context.RECEIVER_NOT_EXPORTED);
             } else {
-                context.registerReceiver(usbStateChangedReceiver, filter);
+                context.registerReceiver(usbStateChangedReceiver, filter, null, scheduler);
             }
         }
     }
@@ -525,14 +537,14 @@ public class SpiceCommunicator extends RfbConnectable {
         }
     }
 
-    synchronized public void spiceAttachUsbDeviceByFileDescriptor(int fDesc) {
+    public void spiceAttachUsbDeviceByFileDescriptor(int fDesc) {
         Log.d(TAG, "Attaching USB device by fd: " + fDesc);
         if (!SpiceAttachUsbDeviceByFileDescriptor(fDesc)) {
             Log.d(TAG, "Failed to attach USB device by fd: " + fDesc);
         }
     }
 
-    synchronized public void spiceDetachUsbDeviceByFileDescriptor(int fDesc) {
+    public void spiceDetachUsbDeviceByFileDescriptor(int fDesc) {
         Log.d(TAG, "Detaching USB device by fd: " + fDesc);
         if (!SpiceDetachUsbDeviceByFileDescriptor(fDesc)) {
             Log.d(TAG, "Failed to detach USB device by fd: " + fDesc);
