@@ -246,8 +246,6 @@ static gboolean spice_button_event(gpointer data) {
                 spice_inputs_button_press(d->inputs, mouseButton, newMask);
             } else {
                 //__android_log_write(ANDROID_LOG_DEBUG, "android-io", "Button release");
-                // This sleep is an ugly hack to prevent stuck buttons after a drag/drop gesture.
-                usleep(50000);
                 spice_inputs_button_release(d->inputs, mouseButton, newMask);
             }
         }
