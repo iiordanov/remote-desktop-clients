@@ -2128,7 +2128,7 @@ public abstract class AbstractConnectionBean extends com.antlersoft.android.dbim
             }
 
             // Check if we were successful in obtaining a file and put up an error dialog if not.
-            if (dataString.startsWith("http") || dataString.startsWith("file") || dataString.startsWith("content")
+            if ((dataString.startsWith("http") || dataString.startsWith("file") || dataString.startsWith("content"))
                     && configFileName == null) {
                 throw new GettingConnectionSettingsException(msgId[0]);
             }
