@@ -33,6 +33,7 @@
 #include "virt-viewer-file.h"
 #include "libusb.h"
 #include "usb-device-manager.h"
+#include "android-crash-guard.h"
 #include "channel-usbredir.h"
 #include "usb-backend.h"
 #include "android-clipboard.h"
@@ -226,6 +227,7 @@ void spice_session_setup(
     g_object_set(session, "enable-usbredir", TRUE, NULL);
 }
 
+
 /**
  * Implementation of the function used to trigger a disconnect.
  */
@@ -410,6 +412,7 @@ int connectSession(spice_connection *conn) {
 JNIEXPORT JNICALL
 
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
+    crash_guard_install();
     // Keep libusb chatter at informational level.
     libusb_set_option(NULL, LIBUSB_OPTION_LOG_LEVEL, LIBUSB_LOG_LEVEL_INFO);
     return (JNI_VERSION_1_6);
