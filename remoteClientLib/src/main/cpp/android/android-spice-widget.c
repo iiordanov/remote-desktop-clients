@@ -394,8 +394,9 @@ static void channel_new(SpiceSession *s, SpiceChannel *channel, gpointer data)
         spice_main_request_mouse_mode((SpiceMainChannel*)channel, SPICE_MOUSE_MODE_CLIENT);
         // TODO: For now, connect to this signal with a callback that disables
         // any secondary displays that crop up.
-        g_signal_connect(channel, "main-agent-update",
-                         G_CALLBACK(disable_secondary_displays), display);
+        // connect_object: on renegotiation the main channel outlives this display.
+        spice_g_signal_connect_object(channel, "main-agent-update",
+                                      G_CALLBACK(disable_secondary_displays), display, 0);
         return;
     }
 
@@ -410,8 +411,8 @@ static void channel_new(SpiceSession *s, SpiceChannel *channel, gpointer data)
                          G_CALLBACK(primary_destroy), display);
         g_signal_connect(channel, "display-invalidate",
                          G_CALLBACK(invalidate), display);
-        g_signal_connect(channel, "display-mark",
-                         G_CALLBACK(mark), display);
+        spice_g_signal_connect_object(channel, "display-mark",
+                                      G_CALLBACK(mark), display, 0);
         spice_channel_connect(channel);
         return;
     }
