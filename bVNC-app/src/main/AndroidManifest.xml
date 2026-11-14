@@ -24,6 +24,7 @@
         android:name="com.iiordanov.bVNC.App"
         android:allowBackup="false"
         android:banner="@mipmap/banner_bvnc"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/icon_bvnc"
         android:label="@string/bvnc_app_name"
         android:theme="@style/AppThemeDayNight"

@@ -28,6 +28,7 @@
         android:name="com.iiordanov.bVNC.App"
         android:allowBackup="true"
         android:banner="@mipmap/banner_opaque"
+        android:enableOnBackInvokedCallback="false"
 
         android:icon="@mipmap/icon_opaque"
         android:label="@string/opaque_app_name"

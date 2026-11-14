@@ -31,6 +31,7 @@
         android:name="com.iiordanov.bVNC.App"
         android:allowBackup="false"
         android:banner="@mipmap/banner_aspice"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/icon_aspice"
         android:label="@string/aspice_app_name"
         android:theme="@style/AppThemeDayNight"
