@@ -56,8 +56,6 @@ import com.undatech.opaque.input.RemoteKeyboard;
 import com.undatech.remoteClientUi.R;
 
 import net.sqlcipher.database.SQLiteDatabase;
-
-import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Map.Entry;
@@ -69,7 +67,6 @@ import java.util.Map.Entry;
 public class MetaKeyDialog extends Dialog implements ConnectionSettable {
     public static String TAG = "MetaKeyDialog";
 
-    public static final String[] EMPTY_ARGS = new String[0];
     static ArrayList<MetaList> _lists;
     private static String copyListString;
     CheckBox _checkShift;
@@ -135,12 +132,12 @@ public class MetaKeyDialog extends Dialog implements ConnectionSettable {
                                             ArrayAdapter<String> adapter = getSpinnerAdapter(_spinnerLists);
                                             adapter.remove(adapter.getItem(position));
                                             SQLiteDatabase db = _database.getWritableDatabase();
-                                            db.execSQL(MessageFormat.format("DELETE FROM {0} WHERE {1} = {2}",
-                                                    MetaKeyBean.GEN_TABLE_NAME, MetaKeyBean.GEN_FIELD_METALISTID,
-                                                    _listId));
-                                            db.execSQL(MessageFormat.format("DELETE FROM {0} WHERE {1} = {2}",
-                                                    MetaList.GEN_TABLE_NAME, MetaList.GEN_FIELD__ID,
-                                                    _listId));
+                                            db.execSQL("DELETE FROM " + MetaKeyBean.GEN_TABLE_NAME + " WHERE " +
+                                                            MetaKeyBean.GEN_FIELD_METALISTID + " = ?",
+                                                    new Object[] { _listId });
+                                            db.execSQL("DELETE FROM " + MetaList.GEN_TABLE_NAME + " WHERE " +
+                                                            MetaList.GEN_FIELD__ID + " = ?",
+                                                    new Object[] { _listId });
                                             db.close();
                                             _connection.setMetaListId(1);
                                             _connection.save(getContext());
@@ -176,11 +173,9 @@ public class MetaKeyDialog extends Dialog implements ConnectionSettable {
                                             getSpinnerAdapter(_spinnerKeysInList).remove(toDelete.getKeyDesc());
                                             _keysInList.remove(position);
                                             SQLiteDatabase db = _database.getWritableDatabase();
-                                            db.execSQL(
-                                                    MessageFormat.format("DELETE FROM {0} WHERE {1} = {2}",
-                                                            MetaKeyBean.GEN_TABLE_NAME, MetaKeyBean.GEN_FIELD_METALISTID,
-                                                            toDelete.get_Id())
-                                            );
+                                            db.execSQL("DELETE FROM " + MetaKeyBean.GEN_TABLE_NAME + " WHERE " +
+                                                            MetaKeyBean.GEN_FIELD__ID + " = ?",
+                                                    new Object[] { toDelete.get_Id() });
                                             if (_connection.getLastMetaKeyId() == toDelete.get_Id()) {
                                                 _connection.setLastMetaKeyId(0);
                                                 _connection.save(getContext());
@@ -355,7 +350,7 @@ public class MetaKeyDialog extends Dialog implements ConnectionSettable {
                 newList.setName(getContext().getString(R.string.copy_of) + " " + _textListName.getText().toString());
                 SQLiteDatabase db = _database.getWritableDatabase();
                 newList.Gen_insert(db);
-                db.execSQL(MessageFormat.format(getCopyListString(), newList.get_Id(), _listId));
+                db.execSQL(getCopyListString(), new Object[] { newList.get_Id(), _listId });
                 _connection.setMetaListId(newList.get_Id());
                 _connection.save(getContext());
                 _lists.add(newList);
@@ -381,13 +376,13 @@ public class MetaKeyDialog extends Dialog implements ConnectionSettable {
             }
             String fl = fieldList.toString();
             sb.append(fl);
-            sb.append(" ) SELECT {0} ");
+            sb.append(" ) SELECT ? ");
             sb.append(fl);
             sb.append(" FROM ");
             sb.append(MetaKeyBean.GEN_TABLE_NAME);
             sb.append(" WHERE ");
             sb.append(MetaKeyBean.GEN_FIELD_METALISTID);
-            sb.append(" = {1}");
+            sb.append(" = ?");
             copyListString = sb.toString();
         }
         return copyListString;
@@ -573,19 +568,11 @@ public class MetaKeyDialog extends Dialog implements ConnectionSettable {
             long value,
             boolean orderByDescending
     ) {
-        String query = "SELECT * FROM {0} WHERE {1} = {2}";
+        String query = "SELECT * FROM " + MetaKeyBean.GEN_TABLE_NAME + " WHERE " + field + " = ?";
         if (orderByDescending) {
             query += " ORDER BY KEYDESC";
         }
-        Cursor c = db.rawQuery(
-                MessageFormat.format(
-                        query,
-                        MetaKeyBean.GEN_TABLE_NAME,
-                        field,
-                        value
-                ),
-                EMPTY_ARGS
-        );
+        Cursor c = db.rawQuery(query, new String[] { Long.toString(value) });
         try {
             MetaKeyBean.Gen_populateFromCursor(c, keys, MetaKeyBean.NEW);
         } finally {
