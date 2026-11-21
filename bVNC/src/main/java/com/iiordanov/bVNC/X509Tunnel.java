@@ -31,7 +31,6 @@ import com.undatech.opaque.RfbConnectable;
 
 import java.io.ByteArrayInputStream;
 import java.net.Socket;
-import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
@@ -128,9 +127,7 @@ public class X509Tunnel extends TLSTunnelBase {
                     throw new CertificateException("cert path too long");
                 }
 
-                boolean ca_match = false;
-
-                if (cert == null) {
+                if (cert == null || !cert.equals(certs[0])) {
                     // Send a message containing the certificate to our handler.
                     Message m = new Message();
                     m.setTarget(handler);
@@ -147,21 +144,6 @@ public class X509Tunnel extends TLSTunnelBase {
                                 e1.printStackTrace();
                             }
                         }
-                    }
-                    // We have exited the loop, thus the certificate was accepted.
-                    ca_match = true;
-                }
-
-                if (!ca_match) {
-                    try {
-                        PublicKey cakey = cert.getPublicKey();
-                        certs[0].verify(cakey);
-                        ca_match = true;
-                    } catch (Exception e) {
-                        ca_match = false;
-                    }
-                    if (!cert.equals(certs[0])) {
-                        throw new CertificateException("certificate does not match");
                     }
                 }
             }

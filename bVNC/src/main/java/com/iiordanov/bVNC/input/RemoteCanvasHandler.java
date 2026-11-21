@@ -171,6 +171,11 @@ public class RemoteCanvasHandler extends Handler implements HttpsFileDownloader.
                 cert.getNotAfter()
         );
 
+        String storedCert = connection.getX509KeySignature();
+        if (!storedCert.equals("") && !storedCert.equals(Base64.encodeToString(certDataTemp, Base64.DEFAULT))) {
+            certInfo += "\n\n" + context.getString(R.string.warning_cert_does_not_match);
+        }
+
         // TODO: Create title string
         ChoiceFragment certDialog = ChoiceFragment.newInstance(
                 context.getString(R.string.ca_new_or_changed),
