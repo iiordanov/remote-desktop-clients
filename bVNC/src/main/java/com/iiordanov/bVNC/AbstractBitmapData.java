@@ -331,8 +331,6 @@ abstract public class AbstractBitmapData implements AbstractDrawableData {
             this.data = data;
             cursorRect = new RectF();
             clipRect = new Rect();
-            // Try to free up some memory.
-            System.gc();
             createInitialSoftCursor();
 
             _defaultPaint = new Paint();

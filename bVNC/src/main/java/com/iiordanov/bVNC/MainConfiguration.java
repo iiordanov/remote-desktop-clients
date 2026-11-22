@@ -194,7 +194,6 @@ public abstract class MainConfiguration extends AppCompatActivity {
         super.onCreate(icicle);
         Utils.showMenu(this);
         setContentView(layoutID);
-        System.gc();
         textNickname = findViewById(R.id.textNickname);
         sshServer = findViewById(R.id.sshServer);
         sshPort = findViewById(R.id.sshPort);
@@ -328,14 +327,12 @@ public abstract class MainConfiguration extends AppCompatActivity {
     protected void onStart() {
         Log.d(TAG, "onStart called");
         super.onStart();
-        System.gc();
     }
 
     @Override
     protected void onResume() {
         Log.d(TAG, "onResume called");
         super.onResume();
-        System.gc();
     }
 
     @Override
@@ -376,7 +373,6 @@ public abstract class MainConfiguration extends AppCompatActivity {
         Log.d(TAG, "onDestroy called");
         if (database != null)
             database.close();
-        System.gc();
         super.onDestroy();
     }
 

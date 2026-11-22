@@ -1270,7 +1270,6 @@ public class RemoteCanvasActivity extends AppCompatActivity implements
         Log.i(TAG, "onDestroy called.");
         if (remoteConnection != null)
             remoteConnection.closeConnection();
-        System.gc();
     }
 
     public void showPanningState(boolean showLonger) {

@@ -28,7 +28,6 @@ import static com.iiordanov.bVNC.Utils.startUriIntent;
 import static com.undatech.opaque.RemoteClientLibConstants.LAUNCH_CONNECTION_REQUEST_CODE;
 
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
@@ -268,10 +267,6 @@ public class ConnectionGridActivity extends AppCompatActivity implements GetText
         Utils.hideKeyboard(this, getCurrentFocus());
         Log.i(TAG, "Launch Connection");
 
-        ActivityManager.MemoryInfo info = Utils.getMemoryInfo(this);
-        if (info.lowMemory)
-            System.gc();
-
         String runtimeId = ((TextView) v.findViewById(R.id.grid_item_id)).getText().toString();
         Intent intent = new IntentHelper().getIntent(
                 getConnectionLoader(this),
@@ -416,7 +411,6 @@ public class ConnectionGridActivity extends AppCompatActivity implements GetText
     protected void onResumeFragments() {
         Log.i(TAG, "onResumeFragments called");
         super.onResumeFragments();
-        System.gc();
         showMasterPasswordDialogOrConnections(false);
     }
 
