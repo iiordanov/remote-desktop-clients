@@ -19,19 +19,37 @@ object NativeStderrLogcat {
     @JvmStatic
     fun install() {
         try {
-            val pipe = Os.pipe()
-            Os.fcntlInt(pipe[0], OsConstants.F_SETFD, OsConstants.FD_CLOEXEC)
-            // A crashing thread must never block on a full pipe; set before dup2 so
-            // fd 2 is born non-blocking, and start the reader only once the redirect
-            // is fully in place so a mid-way failure leaks no thread or write-end fd.
-            Os.fcntlInt(pipe[1], OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
-            Os.dup2(pipe[1], STDERR_FD)
-            thread(name = TAG, isDaemon = true) {
-                readPipeToLogcat(pipe[0])
-            }
-            Os.close(pipe[1])
-        } catch (e: Exception) {
+            redirectStderrToLogcat()
+        } catch (e: Throwable) {
             Log.w(TAG, "Could not redirect stderr to logcat", e)
+        }
+    }
+
+    private fun redirectStderrToLogcat() {
+        val (readEnd, writeEnd) = Os.pipe()
+        try {
+            Os.fcntlInt(readEnd, OsConstants.F_SETFD, OsConstants.FD_CLOEXEC)
+            // O_NONBLOCK lands on the write end only: pipe ends are separate open file
+            // descriptions, so the reader below still blocks. Set before dup2 so a
+            // crashing thread can never block writing to fd 2.
+            Os.fcntlInt(writeEnd, OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
+            Os.dup2(writeEnd, STDERR_FD)
+            thread(name = TAG, isDaemon = true) {
+                readPipeToLogcat(readEnd)
+            }
+        } catch (e: Throwable) {
+            // Only reachable before the reader thread exists; readEnd is still ours.
+            closeQuietly(readEnd)
+            throw e
+        } finally {
+            closeQuietly(writeEnd)
+        }
+    }
+
+    private fun closeQuietly(fd: FileDescriptor) {
+        try {
+            Os.close(fd)
+        } catch (e: Throwable) {
         }
     }
 
