@@ -1,3 +1,9 @@
+v6.5.2
+- New Toggle Keyboard entry in the options menu
+- Fixes for the back button exiting connections on Android 16
+- Fixes for the custom key dialog deleting wrong entries and occasional crashes
+- Fixes for intermittent crashes triggered by forced garbage collection
+- Fixes for changed server certificates aborting x509-encrypted connections
 v6.5.1
 - Fixes for intermittent crashes that interfered with new connections
 v6.5.0
