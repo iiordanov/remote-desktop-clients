@@ -1,3 +1,5 @@
+v6.5.3
+- Fixes for crashes on app startup on certain devices
 v6.5.2
 - New Toggle Keyboard entry in the options menu
 - Fixes for the back button exiting connections on Android 16
